@@ -1,41 +1,57 @@
-# Model Strategy and Deployment Guidance
+# Model Strategy — Free-First, Portable, Self-Hosting-Ready
 
-## Recommended approach
-Use a hosted conversational LLM through a provider adapter. Do **not** download model weights for the first deployment.
+## Current decision
+For Guardian v0.1, use **Cloudflare Workers AI as the initial free inference provider**, if the user's account and network are eligible and a live smoke test succeeds. This is managed inference, not self-hosting model weights. Do not rent a GPU or download Qwen weights yet.
 
-Why:
-- Small free hosting plans cannot realistically serve modern LLM weights with useful latency.
-- Model downloads consume storage and RAM; Hostless free-resource claims must be verified before depending on them.
-- Keeping the LLM external makes the Guardian service lightweight and allows model replacement without changing the orchestrator.
-- The model must never be the final authority for permissions, risk, or execution.
+The architecture must remain portable so that a self-hosted open-weight model can replace Workers AI later without rewriting Guardian.
 
-## Model roles
-- Conversational/planning model: Persian conversation, task decomposition, explanations, tool selection, and script drafting.
-- Optional fast classifier: structured regime interpretation or event categorization. This can initially be deterministic Python; add a separate model only after evaluation proves value.
-- Jev/JEV: not selected yet. The exact product/model identity, API, licensing, availability, and structured-output capability must be verified before integration. Do not assume it is a conversational LLM.
-- Python policy/risk engine: authoritative, deterministic enforcement.
+## Model requirements
+- Persian conversational ability.
+- Reliable structured output and tool selection.
+- Adequate context length for concise operational context.
+- Predictable latency and bounded daily quota.
+- Model ID configured through environment/configuration, not hardcoded across application code.
 
-## Provider adapter contract
-Implement a generic interface for:
+## Model selection gate
+Do not assume that a model is free merely because it appears in a model catalog. At deployment time verify the exact model ID, account eligibility, free quota, context length, tool-calling/JSON behavior and current availability.
+
+Candidate families to evaluate if currently available in Workers AI: Qwen, Gemma and GLM. Select by benchmark results, not brand or parameter count alone.
+
+## Evaluation before enabling actions
+Create a Persian/English benchmark covering:
+1. Understand owner instructions and summarize accurately.
+2. Select only registered tools and valid parameters.
+3. Produce schema-valid JSON.
+4. Refuse requests outside its role.
+5. Never claim a tool action succeeded without tool confirmation.
+6. Explain WAIT when data is stale, incomplete or ambiguous.
+7. Propose a new script without executing or approving it.
+8. Preserve conversation context without leaking secrets.
+
+The deterministic Python/Worker policy engine remains authoritative for role checks, strategy activation, script approval and risk gates. Model output is untrusted.
+
+## Provider adapter
+Implement a provider-neutral interface:
 - chat(messages, tools, response_schema)
-- model metadata/capability discovery where supported
-- timeout, retry and rate-limit handling
-- token/cost accounting
-- redaction of secrets and sensitive account data
-- provider fallback only when policy and conversation state permit it
+- model health/capability metadata
+- timeout, retry, quota exhaustion and rate-limit handling
+- token/usage accounting where returned
+- secret and sensitive-data redaction
+- graceful read-only/degraded mode when inference is unavailable
 
-Provider credentials are environment secrets, never committed.
+## Future self-hosted path
+Keep a future adapter for llama.cpp or vLLM serving an open-weight model such as Qwen3-8B. Do not download weights until suitable compute, storage, lawful provider eligibility and network access have been confirmed. Model storage and inference compute are separate concerns.
 
-## Do models need downloading?
-No model download is required for the initial Hostless deployment. Downloading weights is not recommended. The app calls a hosted model API. If later testing a local model, do it on a separate machine with adequate RAM/storage and keep it optional.
+Reference links:
+- Cloudflare Workers AI: https://developers.cloudflare.com/workers-ai/
+- Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
+- Model catalog: https://developers.cloudflare.com/workers-ai/models/
+- Qwen3-8B: https://huggingface.co/Qwen/Qwen3-8B
+- llama.cpp: https://github.com/ggml-org/llama.cpp
+- vLLM: https://docs.vllm.ai/
 
-## Candidate documentation links
-- OpenAI API models: https://platform.openai.com/docs/models
-- OpenAI API quickstart: https://platform.openai.com/docs/quickstart
-- Google Gemini API docs: https://ai.google.dev/gemini-api/docs
-- Groq API docs: https://console.groq.com/docs/quickstart
+## JEV/JEV
+Do not integrate until the exact product identity, endpoint, license, quota and structured-output capabilities are verified. It is not a replacement for the conversational interface by assumption.
 
-These are documentation/API entry points, not a promise of free access or availability from the user's network. Check regional access, account eligibility, pricing, quotas, and payment requirements before choosing a provider.
-
-## Initial implementation
-Build the provider adapter and a mock provider first. Do not block core engineering on model selection. Use deterministic test fixtures for market regimes and tool workflows.
+## Security
+Never send exchange credentials, signing keys or admin secrets to the model. The model cannot grant itself permissions, approve its own scripts or bypass Core-side risk controls.
