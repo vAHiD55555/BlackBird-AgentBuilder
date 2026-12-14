@@ -1,31 +1,32 @@
-# Hosting, Wasmer and Runtime Decisions
+# Hosting and Runtime — Cloudflare-First
+
+## Primary v0.1 target: Cloudflare
+Use Cloudflare Workers as the lightweight event-driven control plane, Workers AI for bounded inference, D1 for durable structured state, and Cron Triggers for scheduled checks. KV and R2 are optional and must be used only after checking current quotas.
+
+This is a free-first deployment experiment, not a guarantee of perpetual free operation or availability from Iran.
+
+Before deployment verify current official terms, sanctions/export restrictions, account eligibility, product availability, regional access, and actual account quotas.
+
+Official docs:
+- https://developers.cloudflare.com/workers/
+- https://developers.cloudflare.com/workers-ai/
+- https://developers.cloudflare.com/d1/
+- https://developers.cloudflare.com/workers/configuration/cron-triggers/
+- https://developers.cloudflare.com/workers/platform/limits/
+
+Workers are event-driven and should not be treated as an always-on Linux VM. Use scheduled/event-driven execution, not a permanent daemon. Cron cadence and AI quotas may limit how frequently Guardian can inspect markets. Never promise tick-level monitoring on the free tier.
 
 ## Hostless
-Hostless (user confirms hostless.app and hostless.cloud refer to the same service) is the preferred candidate for a first deployment experiment, not yet a verified production dependency.
-
-Before deployment, verify from current official documentation/account dashboard:
-- Python runtime/container support and supported start command.
-- Persistent background worker behavior and sleep/restart policy.
-- Free-tier CPU/RAM/storage, monthly quotas and renewal rules.
-- Persistent storage/database availability and backup behavior.
-- Outbound network restrictions and access to required market/API endpoints.
-- GitHub integration, secret management, logs and deployment rollback.
-- Availability from the user's network and any regional restrictions.
-
-Do not rely on previously quoted resource numbers without rechecking. If persistent workers or storage are not supported on the free tier, use Hostless only for API/webhooks or choose another host for the worker.
+Keep Hostless as a secondary candidate only if its current plan supports a needed API or worker function. Do not assume its free tier provides GPU, persistent background processes or sufficient memory. It is not required for the initial Cloudflare-first design.
 
 ## Wasmer
-Wasmer is an optional sandbox/runtime, not the LLM and not automatically the host for the whole Guardian.
-Use it only after confirming:
-- Supported guest language/runtime and Python package compatibility.
-- Filesystem, network and environment isolation controls.
-- CPU/memory/time quotas and licensing/plan limits.
-- Whether the selected Wasmer product is local runtime or hosted cloud service.
-
-Start with a local/mock sandbox interface. Keep arbitrary shell execution prohibited. If Wasmer cannot meet Python dependency or isolation requirements, choose another hardened sandbox; do not weaken controls to force integration.
+Optional sandbox/runtime for testing approved scripts. Not the LLM and not automatically the full-app host. Verify runtime compatibility, isolation controls, network/filesystem restrictions and current plan limits before use.
 
 ## Bot-Hosting.net
-A possible low-cost experiment for small bot processes, but previous free-tier figures and renewal requirements require current verification. Do not assume it can host the full BlackBird engine.
+Possible future low-cost bot-process host, not a dependency for v0.1. Verify current pricing, sleep behavior, persistence and regional eligibility before relying on it.
 
-## Operational recommendation
-Keep Guardian lightweight. BlackBird Core remains the owner of market execution and risk. Guardian communicates through an authenticated narrow API. Use durable external state/queue if host storage is ephemeral.
+## Future self-hosted inference
+If a lawful and accessible GPU host becomes available, serve an open-weight model through llama.cpp (GGUF) or vLLM. Store model artifacts independently with checksums. Model storage alone does not provide inference compute.
+
+## Operational boundaries
+BlackBird Core remains responsible for market execution and risk. Guardian communicates through an authenticated narrow API. AI quota exhaustion, host failure, stale data or audit persistence failure must result in read-only/degraded behavior or WAIT, never unsafe execution.
