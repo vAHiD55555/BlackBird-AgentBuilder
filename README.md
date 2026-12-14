@@ -1,21 +1,30 @@
 # BlackBird-AgentBuilder
 
-A handover-ready project for building **BlackBird Guardian**: a conversational, online operations agent that supervises BlackBird and can activate approved pre-designed strategies under strict policy controls.
+A handover-ready project for building **BlackBird Guardian**: a Persian-capable conversational operations agent that supervises BlackBird and activates only approved pre-designed strategies under strict policy controls.
+
+## Current decision
+**Cloudflare-first free deployment experiment**:
+- Workers: API and mobile chat control plane
+- Workers AI: bounded managed inference (not self-hosted model weights)
+- D1: durable structured state and audit records
+- Cron Triggers: scheduled health/market checks within free limits
+
+Do not download model weights or rent GPU for v0.1. Preserve a future self-hosted llama.cpp/vLLM adapter.
 
 ## Start here
 1. Read [VISION/CONVERSATION_HANDOVER_FA.md](VISION/CONVERSATION_HANDOVER_FA.md).
-2. Read [VISION/PROJECT_VISION.md](VISION/PROJECT_VISION.md) and [VISION/ARCHITECTURE.md](VISION/ARCHITECTURE.md).
-3. Execute [DoIt/MASTER_PROMPT.md](DoIt/MASTER_PROMPT.md) in an engineering agent.
+2. Read [VISION/PROJECT_VISION.md](VISION/PROJECT_VISION.md), [VISION/ARCHITECTURE.md](VISION/ARCHITECTURE.md), and [VISION/CLOUDFLARE_FREE_FIRST_DECISION.md](VISION/CLOUDFLARE_FREE_FIRST_DECISION.md).
+3. Execute [DoIt/MASTER_PROMPT.md](DoIt/MASTER_PROMPT.md).
 4. Follow [DoIt/ACCEPTANCE_TESTS.md](DoIt/ACCEPTANCE_TESTS.md).
 
 ## Non-negotiable rules
 - First complete assigned tasks using existing approved tools and scripts.
 - Do not invent completion, test results, deployment status, or repository state.
-- Paper trading only in the initial release.
-- Guardian may select/activate only registered strategies through a narrow BlackBird Core interface.
-- Guardian may draft new scripts, test them in isolation, and submit them for human approval; it may not approve or execute its own unapproved code.
+- Paper trading only in v0.1.
+- Guardian may activate only registered Core strategies through a narrow authenticated interface.
+- New scripts are proposals; Guardian cannot approve or execute its own unapproved code.
 - No arbitrary shell execution, self-granted permissions, or direct live-trading authority.
-- Preserve the existing BlackBird Core; integrate through documented APIs/adapters.
+- Core owns final risk enforcement and trading execution.
 
 ## Status
-Documentation handover and build instructions. No agent has been deployed yet.
+Documentation and implementation work order are committed. No Guardian deployment is claimed. Cloudflare account eligibility and a live Workers AI smoke test remain to be confirmed.
