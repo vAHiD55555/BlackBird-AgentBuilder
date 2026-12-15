@@ -22,7 +22,8 @@ from guardian.auth import hash_password  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description="Guardian password entry generator")
     parser.add_argument("--user", required=True, help="username or email")
-    parser.add_argument("--role", default="USER", choices=("USER", "ADMIN"))
+    parser.add_argument("--role", default="USER",
+                    choices=("USER", "ADMIN", "ADMIN_AI", "MANAGER_AI"))
     args = parser.parse_args()
 
     password = getpass.getpass("password: ")

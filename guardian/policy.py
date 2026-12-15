@@ -8,28 +8,29 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .auth import ROLE_ADMIN, ROLE_USER, Principal
+from .auth import (ROLE_ADMIN, ROLE_ADMIN_AI, ROLE_MANAGER_AI,
+                   ROLE_USER, Principal)
 
 # Operation table: allowed principals, state-changing flag, approval requirement.
 OPERATIONS: dict[str, dict] = {
-    "read_status":       {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
-    "read_market":       {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
-    "read_strategies":   {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
-    "read_audit":        {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
-    "run_diagnostic":    {"roles": (ROLE_ADMIN, "AGENT"),             "state_changing": False, "approval": False},
-    "request_activation": {"roles": (ROLE_ADMIN, "AGENT"),            "state_changing": True,  "approval": True},
-    "propose_script":    {"roles": (ROLE_ADMIN, "AGENT"),             "state_changing": True,  "approval": False},
+    "read_status":       {"roles": (ROLE_USER, ROLE_ADMIN, ROLE_ADMIN_AI, ROLE_MANAGER_AI, "AGENT"), "state_changing": False, "approval": False},
+    "read_market":       {"roles": (ROLE_USER, ROLE_ADMIN, ROLE_ADMIN_AI, ROLE_MANAGER_AI, "AGENT"), "state_changing": False, "approval": False},
+    "read_strategies":   {"roles": (ROLE_USER, ROLE_ADMIN, ROLE_ADMIN_AI, ROLE_MANAGER_AI, "AGENT"), "state_changing": False, "approval": False},
+    "read_audit":        {"roles": (ROLE_USER, ROLE_ADMIN, ROLE_ADMIN_AI, ROLE_MANAGER_AI, "AGENT"), "state_changing": False, "approval": False},
+    "run_diagnostic":    {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, "AGENT"),             "state_changing": False, "approval": False},
+    "request_activation": {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, ROLE_MANAGER_AI, "AGENT"),            "state_changing": True,  "approval": True},
+    "propose_script":    {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, ROLE_MANAGER_AI, "AGENT"),             "state_changing": True,  "approval": False},
     "approve_script":    {"roles": (ROLE_ADMIN,),                     "state_changing": True,  "approval": False},
     "run_script":        {"roles": (),                                "state_changing": True,  "approval": False},
     "set_pause":         {"roles": (ROLE_ADMIN,),                     "state_changing": True,  "approval": False},
     "change_roles":      {"roles": (),                                "state_changing": True,  "approval": False},
-    "read_land":         {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
-    "admin_add_strategy":    {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
-    "admin_retire_strategy": {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
-    "admin_change_config":   {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
-    "add_strategy":          {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
-    "retire_strategy":       {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
-    "change_config":         {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
+    "read_land":         {"roles": (ROLE_USER, ROLE_ADMIN, ROLE_ADMIN_AI, ROLE_MANAGER_AI, "AGENT"), "state_changing": False, "approval": False},
+    "admin_add_strategy":    {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, "AGENT"), "state_changing": True, "approval": True},
+    "admin_retire_strategy": {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, "AGENT"), "state_changing": True, "approval": True},
+    "admin_change_config":   {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, "AGENT"), "state_changing": True, "approval": True},
+    "add_strategy":          {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, "AGENT"), "state_changing": True, "approval": True},
+    "retire_strategy":       {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, "AGENT"), "state_changing": True, "approval": True},
+    "change_config":         {"roles": (ROLE_ADMIN, ROLE_ADMIN_AI, "AGENT"), "state_changing": True, "approval": True},
 }
 
 
