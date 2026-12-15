@@ -23,6 +23,13 @@ OPERATIONS: dict[str, dict] = {
     "run_script":        {"roles": (),                                "state_changing": True,  "approval": False},
     "set_pause":         {"roles": (ROLE_ADMIN,),                     "state_changing": True,  "approval": False},
     "change_roles":      {"roles": (),                                "state_changing": True,  "approval": False},
+    "read_land":         {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
+    "admin_add_strategy":    {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
+    "admin_retire_strategy": {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
+    "admin_change_config":   {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
+    "add_strategy":          {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
+    "retire_strategy":       {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
+    "change_config":         {"roles": (ROLE_ADMIN, "AGENT"), "state_changing": True, "approval": True},
 }
 
 
@@ -65,8 +72,9 @@ class PolicyEngine:
         if _role_key(principal) not in spec["roles"]:
             return Decision(False, "forbidden_role", "نقش شما اجازه این عملیات را ندارد.")
         state_changing = bool(spec["state_changing"])
-        if state_changing and principal.is_agent and operation in ("approve_script", "set_pause",
-                                                                   "change_roles", "run_script"):
+        if state_changing and principal.is_agent and (operation in ("approve_script", "set_pause",
+                                                                   "change_roles", "run_script")
+                                                     or operation.startswith("admin_approve")):
             return Decision(False, "agent_self_approval", "عامل اجازه تأیید یا تغییر دسترسی خودش را ندارد.")
         if spec["approval"] and not principal.is_agent and principal.role != ROLE_ADMIN:
             return Decision(False, "approval_needs_admin", "فقط مدیر می‌تواند این درخواست را نهایی کند.")

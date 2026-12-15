@@ -18,7 +18,7 @@ import socket
 import urllib.error
 import urllib.request
 
-from ..contracts import ActivationResult, CoreStatus, StrategyInfo
+from ..contracts import ActivationResult, AdminResult, CoreStatus, StrategyInfo
 
 
 class HttpCoreAdapter:
@@ -283,3 +283,115 @@ class HttpCoreAdapter:
             return ActivationResult(
                 False, "Core فعال‌سازی را تأیید کرد اما وضعیت استراتژی فعال نیست.", state)
         return ActivationResult(True, "فعال‌سازی در Core تأیید شد.", state)
+
+
+    # -------------------------------------------------------------- land state
+    def land_state(self) -> dict:
+        """Read-only snapshot of the whole Core land (ops/status)."""
+        if not self.base_url:
+            return {}
+        try:
+            _, data = self._request("/ops/status")
+        except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, OSError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        land = dict(data)
+        if "strategies" not in land:
+            bank = land.get("bank") or {}
+            land["strategies"] = bank.get("strategies") or land.get("strategies") or []
+        if "config" not in land:
+            land["config"] = land.get("config") or {}
+        if "mode" not in land:
+            cfg = land.get("config") or {}
+            land["mode"] = cfg.get("mode") or land.get("mode")
+        if "admin" not in land:
+            land["admin"] = bool(self.operator_username or self.admin_token)
+        land.setdefault("halted", False)
+        land.setdefault("kill_switch", False)
+        if "feed_fresh" not in land:
+            engine = land.get("engine") or {}
+            if isinstance(engine, dict):
+                if "fresh" in engine:
+                    land["feed_fresh"] = bool(engine.get("fresh")) and not bool(engine.get("feed_stale"))
+                elif "feed_stale" in engine:
+                    land["feed_fresh"] = not bool(engine.get("feed_stale"))
+                else:
+                    land["feed_fresh"] = True
+            else:
+                land["feed_fresh"] = True
+        land.setdefault("threat_level", "green")
+        land.setdefault("worst", "ok")
+        if "strategies" in land and isinstance(land.get("strategies"), (list, tuple)):
+            if "active_count" not in land:
+                land["active_count"] = sum(
+                    1 for s in land["strategies"]
+                    if (s.get("status") if isinstance(s, dict) else getattr(s, "status", "")).lower() == "active")
+        return land
+
+    # -------------------------------------------------------------- admin: add
+    def add_strategy(self, name: str, kind: str, regime: str, params: dict) -> AdminResult:
+        if not self._ensure_session():
+            return AdminResult(False, "WAIT", "نشست امن با Core برقرار نشد؛ افزودن انجام نشد.")
+        body = {"name": name, "kind": kind, "regime": regime,
+                "params": params if isinstance(params, dict) else {}}
+        try:
+            status, data = self._request("/api/strategies/add", method="POST",
+                                         body=body, cookie=self._cookie)
+        except urllib.error.HTTPError as exc:
+            return AdminResult(False, "DENIED", f"Core پاسخ {exc.code} داد.")
+        except (urllib.error.URLError, socket.timeout, OSError):
+            return AdminResult(False, "WAIT", "ارتباط با Core قطع شد؛ وضعیت نامشخص است.")
+        if status != 200 or not (isinstance(data, dict) and data.get("ok")):
+            return AdminResult(False, "DENIED", "Core افزودن استراتژی را نپذیرفت.")
+        return AdminResult(True, "OK", "استراتژی در Core افزوده شد.", data)
+
+    # ----------------------------------------------------------- admin: retire
+    def retire_strategy(self, strategy_id: str) -> AdminResult:
+        if not self._ensure_session():
+            return AdminResult(False, "WAIT", "نشست امن با Core برقرار نشد؛ بازنشستگی انجام نشد.")
+        body = {"id": strategy_id}
+        try:
+            status, data = self._request("/api/strategies/retire", method="POST",
+                                         body=body, cookie=self._cookie)
+        except urllib.error.HTTPError as exc:
+            return AdminResult(False, "DENIED", f"Core پاسخ {exc.code} داد.")
+        except (urllib.error.URLError, socket.timeout, OSError):
+            return AdminResult(False, "WAIT", "ارتباط با Core قطع شد؛ وضعیت نامشخص است.")
+        if status != 200 or not (isinstance(data, dict) and data.get("ok")):
+            return AdminResult(False, "DENIED", "Core بازنشستگی استراتژی را نپذیرفت.")
+        return AdminResult(True, "OK", "استراتژی در Core بازنشسته شد.", data or {})
+
+    # ----------------------------------------------------------- admin: config
+    def change_config(self, key: str, value: str) -> AdminResult:
+        if not self._ensure_session():
+            return AdminResult(False, "WAIT", "نشست امن با Core برقرار نشد؛ تغییر پیکربندی انجام نشد.")
+        key = str(key or "").strip().upper()
+        try:
+            status, data = self._request("/api/config/guard/assess", method="POST",
+                                         body={"key": key, "value": value}, cookie=self._cookie)
+        except urllib.error.HTTPError as exc:
+            return AdminResult(False, "DENIED", f"Core پاسخ {exc.code} داد.")
+        except (urllib.error.URLError, socket.timeout, OSError):
+            return AdminResult(False, "WAIT", "ارتباط با Core قطع شد؛ وضعیت نامشخص است.")
+        if status != 200 or not (isinstance(data, dict) and data.get("ok")):
+            return AdminResult(False, "DENIED", "Core ارزیابی تغییر را نپذیرفت.")
+        # Try to approve (may be blocked by Core for high/critical risk).
+        try:
+            self._request("/api/config/guard/approve", method="POST",
+                          body={"key": key}, cookie=self._cookie)
+        except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, OSError):
+            pass
+        try:
+            status, data = self._request("/api/config/guard/apply", method="POST",
+                                         body={"key": key}, cookie=self._cookie)
+        except urllib.error.HTTPError as exc:
+            return AdminResult(False, "DENIED", f"Core پاسخ {exc.code} داد.")
+        except (urllib.error.URLError, socket.timeout, OSError):
+            return AdminResult(False, "WAIT", "ارتباط با Core قطع شد؛ وضعیت نامشخص است.")
+        if status == 200 and isinstance(data, dict) and data.get("ok"):
+            return AdminResult(True, "OK", str(data.get("message") or "پیکربندی تغییر کرد."), data)
+        msg = ""
+        if isinstance(data, dict):
+            msg = str(data.get("message") or data.get("error") or "")
+        return AdminResult(False, "DENIED", msg or "Core تغییر پیکربندی را نپذیرفت.")

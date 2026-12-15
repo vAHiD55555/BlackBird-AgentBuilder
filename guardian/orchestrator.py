@@ -22,6 +22,8 @@ from .auth import Principal, ROLE_ADMIN
 from .config import Settings
 from .contracts import (AuditUnavailable, CoreAdapter, CoreStatus, ModelProvider,
                         ModelRequest, ModelUnavailable, RegimeResult)
+from .council import evaluate as council_evaluate
+from .preflight import check as preflight_check
 from .model.base import build_messages
 from .observer import MarketObserver
 from .policy import Decision, PolicyEngine
@@ -46,6 +48,18 @@ TOOLS: list[dict] = [
      "arguments": {"limit": "عدد بین ۱ تا ۵۰"}},
     {"name": "propose_script", "description_fa": "ثبت پیشنهاد اسکریپت جدید برای بررسی و تأیید مدیر",
      "arguments": {"name": "نام", "purpose": "هدف", "code": "متن کد پایتون"}},
+    {"name": "admin_add_strategy", "description_fa": "افزودن استراتژی کاغذی جدید در Core (با فیلتر شورا)",
+     "arguments": {"name": "نام", "kind": "نوع", "regime": "رژیم", "params": "پارامترها"}},
+    {"name": "admin_retire_strategy", "description_fa": "بازنشستگی استراتژی کاغذی در Core (با فیلتر شورا)",
+     "arguments": {"strategy_id": "شناسه استراتژی"}},
+    {"name": "admin_change_config", "description_fa": "تغییر بounded پیکربندی Core (با فیلتر شورا)",
+     "arguments": {"key": "کلید", "value": "مقدار"}},
+    {"name": "add_strategy", "description_fa": "افزودن استراتژی کاغذی جدید در Core (با فیلتر شورا)",
+     "arguments": {"name": "نام", "kind": "نوع", "regime": "رژیم", "params": "پارامترها"}},
+    {"name": "retire_strategy", "description_fa": "بازنشستگی استراتژی کاغذی در Core (با فیلتر شورا)",
+     "arguments": {"strategy_id": "شناسه استراتژی"}},
+    {"name": "change_config", "description_fa": "تغییر بounded پیکربندی Core (با فیلتر شورا)",
+     "arguments": {"key": "کلید", "value": "مقدار"}},
 ]
 
 TOOL_NAMES = {tool["name"] for tool in TOOLS}
@@ -57,6 +71,12 @@ TOOL_OPERATIONS = {
     "audit_tail": "read_audit",
     "request_activation": "request_activation",
     "propose_script": "propose_script",
+    "admin_add_strategy": "admin_add_strategy",
+    "admin_retire_strategy": "admin_retire_strategy",
+    "admin_change_config": "admin_change_config",
+    "add_strategy": "add_strategy",
+    "retire_strategy": "retire_strategy",
+    "change_config": "change_config",
 }
 
 
@@ -343,6 +363,159 @@ class Guardian:
             "اجرا نمی‌شود تا مدیر تأیید کند."
         ), {"script_id": script_id, "version": version, "sha256": check["sha256"]}
 
+    # ----------------------------------------------------------- admin helpers
+    def _admin_snapshot(self) -> tuple[dict, dict]:
+        land = {}
+        if hasattr(self.core, "land_state"):
+            try:
+                land = self.core.land_state() or {}
+            except Exception:
+                land = {}
+        core = self.core.health()
+        strategies = land.get("strategies")
+        if strategies is None:
+            strategies = []
+        # normalize StrategyInfo objects
+        norm_strategies = []
+        for item in (strategies or []):
+            if isinstance(item, dict):
+                norm_strategies.append(item)
+            elif hasattr(item, "__dict__"):
+                norm_strategies.append(dict(item.__dict__))
+            else:
+                norm_strategies.append({"id": getattr(item, "id", ""),
+                                       "name": getattr(item, "name", ""),
+                                       "kind": getattr(item, "kind", ""),
+                                       "regime": getattr(item, "regime", ""),
+                                       "status": getattr(item, "status", "")})
+        land = dict(land)
+        land["strategies"] = norm_strategies
+        if "config" not in land or not isinstance(land.get("config"), dict):
+            land["config"] = {}
+        if "mode" not in land:
+            land["mode"] = "paper" if self.settings.paper_only else "unknown"
+        if "active_count" not in land:
+            land["active_count"] = sum(
+                1 for s in norm_strategies
+                if str(s.get("status", "")).lower() == "active")
+        snapshot = {
+            "mode": land.get("mode"),
+            "feed_fresh": bool(land.get("feed_fresh", not getattr(core, "feed_stale", False))),
+            "admin": bool(land.get("admin", getattr(self.core, "admin", True))),
+            "halted": bool(land.get("halted", False)),
+            "kill_switch": bool(land.get("kill_switch", False)),
+            "threat_level": str(land.get("threat_level") or "green"),
+            "worst": str(land.get("worst") or "ok"),
+        }
+        return snapshot, land
+
+    def _admin_preflight(self) -> tuple[bool, dict, dict, dict]:
+        snapshot, land = self._admin_snapshot()
+        pf = preflight_check(snapshot, land)
+        context = {
+            "mode": snapshot["mode"],
+            "green": bool(pf.get("green")),
+            "admin": snapshot["admin"],
+            "halted": snapshot["halted"],
+            "kill_switch": snapshot["kill_switch"],
+            "feed_fresh": snapshot["feed_fresh"],
+            "active_count": land.get("active_count"),
+            "strategies": land.get("strategies", []),
+            "config": land.get("config", {}),
+        }
+        return bool(pf.get("green")), snapshot, land, context
+
+    def _tool_admin_add_strategy(self, principal, args):
+        name = str(args.get("name") or "").strip()
+        kind = str(args.get("kind") or "trend").strip().lower()
+        regime = str(args.get("regime") or "any").strip().lower()
+        params = args.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            return "DENIED", "پارامترها باید شیء JSON باشند.", {"reason": "bad_params"}
+        edit = {"op": "strategy_add", "name": name, "kind": kind,
+                "regime": regime, "params": params}
+        core = self.core.health()
+        if not core.reachable:
+            return "WAIT", "Core در دسترس نیست؛ ویرایش انجام نشد.", {"reason": "core_unreachable"}
+        green, _snap, _land, context = self._admin_preflight()
+        if not green:
+            return ("DENIED", "سرزمین BlackBird سبز نیست؛ ویرایش انجام نشد.",
+                    {"reason": "preflight_failed"})
+        verdict = council_evaluate(edit, context)
+        if not verdict.get("approved"):
+            return ("DENIED", verdict.get("reason_fa", "شورا رد کرد."),
+                    {"reason": "council_rejected", "votes": verdict.get("votes")})
+        approval_id = self.store.create_approval(
+            "admin_edit",
+            {"op": "strategy_add", "edit": edit, "requested_by": principal.subject},
+            principal.subject,
+        )
+        return "PENDING_APPROVAL", (
+            f"درخواست افزودن استراتژی {name} ثبت شد (کد {approval_id}). "
+            "فقط مدیر می‌تواند آن را تأیید کند."
+        ), {"approval_id": approval_id, "edit": edit}
+
+    def _tool_admin_retire_strategy(self, principal, args):
+        strategy_id = str(args.get("strategy_id") or args.get("id") or "").strip()
+        if not strategy_id:
+            return "DENIED", "شناسه استراتژی مشخص نیست.", {"reason": "missing_id"}
+        edit = {"op": "strategy_retire", "id": strategy_id}
+        core = self.core.health()
+        if not core.reachable:
+            return "WAIT", "Core در دسترس نیست؛ ویرایش انجام نشد.", {"reason": "core_unreachable"}
+        green, _snap, _land, context = self._admin_preflight()
+        if not green:
+            return ("DENIED", "سرزمین BlackBird سبز نیست؛ ویرایش انجام نشد.",
+                    {"reason": "preflight_failed"})
+        verdict = council_evaluate(edit, context)
+        if not verdict.get("approved"):
+            return ("DENIED", verdict.get("reason_fa", "شورا رد کرد."),
+                    {"reason": "council_rejected", "votes": verdict.get("votes")})
+        approval_id = self.store.create_approval(
+            "admin_edit",
+            {"op": "strategy_retire", "edit": edit, "requested_by": principal.subject},
+            principal.subject,
+        )
+        return "PENDING_APPROVAL", (
+            f"درخواست بازنشستگی {strategy_id} ثبت شد (کد {approval_id}). "
+            "فقط مدیر می‌تواند آن را تأیید کند."
+        ), {"approval_id": approval_id, "edit": edit}
+
+    def _tool_admin_change_config(self, principal, args):
+        key = str(args.get("key") or "").strip()
+        value = args.get("value")
+        if value is None:
+            value = ""
+        value = str(value)
+        edit = {"op": "config_change", "key": key, "value": value}
+        core = self.core.health()
+        if not core.reachable:
+            return "WAIT", "Core در دسترس نیست؛ ویرایش انجام نشد.", {"reason": "core_unreachable"}
+        green, _snap, _land, context = self._admin_preflight()
+        if not green:
+            return ("DENIED", "سرزمین BlackBird سبز نیست؛ ویرایش انجام نشد.",
+                    {"reason": "preflight_failed"})
+        verdict = council_evaluate(edit, context)
+        if not verdict.get("approved"):
+            return ("DENIED", verdict.get("reason_fa", "شورا رد کرد."),
+                    {"reason": "council_rejected", "votes": verdict.get("votes")})
+        approval_id = self.store.create_approval(
+            "admin_edit",
+            {"op": "config_change", "edit": edit, "requested_by": principal.subject},
+            principal.subject,
+        )
+        return "PENDING_APPROVAL", (
+            f"درخواست تغییر {key} ثبت شد (کد {approval_id}). "
+            "فقط مدیر می‌تواند آن را تأیید کند."
+        ), {"approval_id": approval_id, "edit": edit}
+
+    # aliases for tool names without admin_ prefix
+    _tool_add_strategy = _tool_admin_add_strategy
+    _tool_retire_strategy = _tool_admin_retire_strategy
+    _tool_change_config = _tool_admin_change_config
+
     # -------------------------------------------------- public read helpers
     def read_market(self, principal: Principal) -> dict:
         """Read-only regime view for the API. Does not change state."""
@@ -390,6 +563,8 @@ class Guardian:
         kind = approval["kind"]
         if kind == "strategy_activation":
             outcome = self._execute_activation(principal, approval_id, approval["payload"])
+        elif kind == "admin_edit":
+            outcome = self._execute_admin_edit(principal, approval_id, approval["payload"])
         else:
             outcome = {"ok": False, "error_fa": "نوع درخواست پشتیبانی نمی‌شود.",
                        "code": "unsupported"}
@@ -431,6 +606,44 @@ class Guardian:
         self._audit(principal, "strategy.activated", strategy_id, "OK",
                     {"ack": result.acknowledged_state})
         return {"ok": True, "detail_fa": result.detail_fa}
+
+    def _execute_admin_edit(self, principal: Principal, approval_id: str,
+                            payload: dict) -> dict:
+        edit = payload.get("edit") or {}
+        op = str(payload.get("op") or edit.get("op") or "").strip()
+        # Re-check preflight and council at execution time.
+        green, _snap, _land, context = self._admin_preflight()
+        if not green:
+            return {"ok": False, "code": "preflight_failed",
+                    "error_fa": "سرزمین BlackBird سبز نیست؛ ویرایش انجام نشد."}
+        verdict = council_evaluate(edit, context)
+        if not verdict.get("approved"):
+            return {"ok": False, "code": "council_rejected",
+                    "error_fa": verdict.get("reason_fa", "شورا رد کرد.")}
+        core = self.core.health()
+        if not core.reachable:
+            return {"ok": False, "code": "core_unreachable",
+                    "error_fa": "Core در دسترس نیست؛ ویرایش انجام نشد."}
+        if op == "strategy_add" or edit.get("op") == "strategy_add":
+            e = edit
+            result = self.core.add_strategy(
+                str(e.get("name") or ""), str(e.get("kind") or "trend"),
+                str(e.get("regime") or "any"),
+                e.get("params") if isinstance(e.get("params"), dict) else {})
+        elif op == "strategy_retire" or edit.get("op") == "strategy_retire":
+            result = self.core.retire_strategy(str(edit.get("id") or ""))
+        elif op == "config_change" or edit.get("op") == "config_change":
+            result = self.core.change_config(str(edit.get("key") or ""),
+                                            str(edit.get("value") or ""))
+        else:
+            return {"ok": False, "code": "unsupported_op",
+                    "error_fa": "نوع ویرایش پشتیبانی نمی‌شود."}
+        if not getattr(result, "ok", False):
+            return {"ok": False, "code": "core_rejected",
+                    "error_fa": getattr(result, "detail_fa", "Core ویرایش را نپذیرفت.")}
+        self._audit(principal, "admin.edit", str(edit)[:200], "OK",
+                    {"op": edit.get("op"), "result": getattr(result, "data", {})})
+        return {"ok": True, "detail_fa": getattr(result, "detail_fa", "ویرایش انجام شد.")}
 
     # ------------------------------------------------------------- scripts
     def scripts(self) -> list[dict]:
@@ -483,3 +696,43 @@ class Guardian:
         self._audit(principal, "pause.changed", str(self.paused), "OK", {"reason": reason})
         text = "Guardian متوقف شد." if self.paused else "Guardian از توقف خارج شد."
         return {"ok": True, "paused": self.paused, "detail_fa": text}
+
+    # ------------------------------------------------------------- admin api
+    def admin_add_strategy(self, principal, name, kind="trend", regime="any", params=None):
+        params = params if isinstance(params, dict) else {}
+        decision = self.policy.check(principal, "admin_add_strategy")
+        if not decision.allowed:
+            self._audit(principal, "admin.add_strategy.denied", name, "DENIED",
+                        {"code": decision.code})
+            return {"ok": False, "error_fa": decision.reason_fa, "code": decision.code}
+        status, text, payload = self._tool_admin_add_strategy(
+            principal, {"name": name, "kind": kind, "regime": regime, "params": params})
+        self._audit(principal, "admin.add_strategy", name, status, {"payload": payload})
+        return {"status": status, "detail_fa": text, **(payload or {})}
+
+    def admin_retire_strategy(self, principal, strategy_id):
+        decision = self.policy.check(principal, "admin_retire_strategy")
+        if not decision.allowed:
+            self._audit(principal, "admin.retire_strategy.denied", strategy_id, "DENIED",
+                        {"code": decision.code})
+            return {"ok": False, "error_fa": decision.reason_fa, "code": decision.code}
+        status, text, payload = self._tool_admin_retire_strategy(
+            principal, {"strategy_id": strategy_id})
+        self._audit(principal, "admin.retire_strategy", strategy_id, status, {"payload": payload})
+        return {"status": status, "detail_fa": text, **(payload or {})}
+
+    def admin_change_config(self, principal, key, value):
+        decision = self.policy.check(principal, "admin_change_config")
+        if not decision.allowed:
+            self._audit(principal, "admin.change_config.denied", key, "DENIED",
+                        {"code": decision.code})
+            return {"ok": False, "error_fa": decision.reason_fa, "code": decision.code}
+        status, text, payload = self._tool_admin_change_config(
+            principal, {"key": key, "value": value})
+        self._audit(principal, "admin.change_config", key, status, {"payload": payload})
+        return {"status": status, "detail_fa": text, **(payload or {})}
+
+    # plain aliases
+    add_strategy = admin_add_strategy
+    retire_strategy = admin_retire_strategy
+    change_config = admin_change_config

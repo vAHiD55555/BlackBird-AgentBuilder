@@ -109,6 +109,16 @@ class ActivationResult:
     acknowledged_state: str | None = None
 
 
+@dataclass(frozen=True)
+class AdminResult:
+    """Result of a bounded admin edit performed by Guardian."""
+
+    ok: bool
+    status: str  # "OK" | "WAIT" | "DENIED"
+    detail_fa: str
+    data: dict = field(default_factory=dict)
+
+
 class CoreAdapter(Protocol):
     name: str
 
@@ -125,6 +135,22 @@ class CoreAdapter(Protocol):
 
     def activate_strategy(self, strategy_id: str, idempotency_key: str) -> ActivationResult:
         """Paper-only activation. Core enforces paper mode and risk limits."""
+        ...
+
+    def land_state(self) -> dict:
+        """Read-only snapshot of the whole Core land for preflight and council."""
+        ...
+
+    def add_strategy(self, name: str, kind: str, regime: str, params: dict) -> AdminResult:
+        """Paper-only strategy addition. Core enforces its own limits."""
+        ...
+
+    def retire_strategy(self, strategy_id: str) -> AdminResult:
+        """Paper-only strategy retirement. Core enforces its own limits."""
+        ...
+
+    def change_config(self, key: str, value: str) -> AdminResult:
+        """Bounded config change through Core's own impact guard."""
         ...
 
 
