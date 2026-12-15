@@ -27,7 +27,7 @@ Not connected to a live Core instance. No live inference call was made.
 
 Command: `python3 -m unittest discover -s tests -t .`
 
-Result: 93 tests, all pass, 1.6 s, no network, no keys.
+Result: 110 tests, all pass, no network, no keys.
 
 ## BlackBird Core integration (from real code, not from old summaries)
 
@@ -36,12 +36,16 @@ Inspected `vAHiD55555/BlackBird-VerdRoid` (master, stdlib `http.server`).
 - `GET /health`, `/healthz` — public. Returns `status`, `feed_stale`,
   `feed_last_tick_at`, `feed_last_error`.
 - `GET /ops/status` — needs `X-Admin-Token` or an Admin session. Returns
-  `bird` (snapshot incl. market price/timestamp) and `bank` (strategy registry).
-- `POST /api/auth/token` `{"token": ADMIN_TOKEN}` — returns a `bb_session`
-  cookie for the JSON API.
+  `bird` (snapshot incl. market price/timestamp), `bank` (strategy registry)
+  and `engine` (live engine feed state: price, feed, tick time, stale flag).
+- `POST /api/auth/password` `{"username", "password"}` — returns a `bb_session`
+  cookie for the JSON API. Guardian uses its own local Core account with the
+  lowest role (`user`), created with Core's `scripts/add_user.py`. The admin
+  token is used only for the read-only `GET /ops/status` call.
 - `POST /api/strategies/activate` `{"id": sid}` — needs a session; calls
   `BANK.activate(sid)`, answers `{"ok": bool}`. There is **no** idempotency key
-  in Core, so Guardian keeps its own.
+  in Core, so Guardian keeps its own. On 401 (definite rejection) Guardian
+  logs in again once and resends; any other error is reported as uncertain.
 - `POST /api/control` `{"action": "halt"}` — Core kill switch.
 
 Guardian uses only these. It never writes the Core database and never runs Core

@@ -52,6 +52,9 @@ class Settings:
     workers_ai_api_token: str
     core_base_url: str
     core_admin_token: str
+    core_gate_phrase: str
+    core_operator_username: str
+    core_operator_password: str
     core_timeout_s: float
     data_dir: Path
     market_max_age_s: float
@@ -83,9 +86,12 @@ class Settings:
             workers_ai_api_token=_env("CLOUDFLARE_API_TOKEN"),
             core_base_url=_env("BLACKBIRD_CORE_URL"),
             core_admin_token=_env("BLACKBIRD_ADMIN_TOKEN"),
+            core_gate_phrase=_env("BLACKBIRD_GATE_PHRASE"),
+            core_operator_username=_env("BLACKBIRD_OPERATOR_USERNAME"),
+            core_operator_password=_env("BLACKBIRD_OPERATOR_PASSWORD"),
             core_timeout_s=_env_float("BLACKBIRD_CORE_TIMEOUT_S", 8.0),
             data_dir=data_dir,
-            market_max_age_s=_env_float("GUARDIAN_MARKET_MAX_AGE_S", 120.0),
+            market_max_age_s=_env_float("GUARDIAN_MARKET_MAX_AGE_S", 180.0),
             regime_min_confidence=_env_float("GUARDIAN_REGIME_MIN_CONFIDENCE", 0.60),
             activation_cooldown_s=_env_float("GUARDIAN_ACTIVATION_COOLDOWN_S", 300.0),
             max_switches_per_hour=_env_int("GUARDIAN_MAX_SWITCHES_PER_HOUR", 4),

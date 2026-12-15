@@ -2,7 +2,12 @@
 
 Design rules:
 - Read-only by default; the only write is a bounded paper-strategy activation.
-- No retries on writes: an unknown outcome must never be replayed.
+- No retries on writes: an unknown outcome must never be replayed. A 401 from
+  Core is a definite rejection (the write did not run), so one re-login and
+  resend is allowed after the session expires.
+- Activation uses Guardian's own low-privilege Core account (local user, role
+  "user"), never an admin account. The admin token is used only for the
+  read-only /ops/status call.
 - Every failure is reported to the caller instead of being hidden.
 """
 
@@ -10,7 +15,6 @@ from __future__ import annotations
 
 import json
 import socket
-import time
 import urllib.error
 import urllib.request
 
@@ -20,15 +24,44 @@ from ..contracts import ActivationResult, CoreStatus, StrategyInfo
 class HttpCoreAdapter:
     name = "http_core"
 
-    def __init__(self, *, base_url: str, admin_token: str = "", timeout_s: float = 8.0) -> None:
+    def __init__(self, *, base_url: str, admin_token: str = "",
+                 gate_phrase: str = "", operator_username: str = "",
+                 operator_password: str = "", timeout_s: float = 8.0) -> None:
         self.base_url = (base_url or "").rstrip("/")
         self.admin_token = admin_token
+        self.gate_phrase = gate_phrase
+        self.operator_username = operator_username
+        self.operator_password = operator_password
         self.timeout_s = timeout_s
         self._cookie: str | None = None
+        self._gate_cookie: str | None = None
+        self._last_set_cookie = ""
+
+    # -------------------------------------------------------------- gate
+    def _gate_login(self) -> bool:
+        """Open the optional gate in front of Core, once. No phrase, no call."""
+        if self._gate_cookie or not (self.gate_phrase and self.base_url):
+            return bool(self._gate_cookie)
+        try:
+            status, data = self._request("/gate", method="POST",
+                                         body={"phrase": self.gate_phrase},
+                                         skip_gate=True)
+        except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, OSError):
+            return False
+        if status != 200 or not data.get("ok"):
+            return False
+        for part in self._last_set_cookie.split(","):
+            part = part.strip()
+            if part.startswith("bb_gate="):
+                self._gate_cookie = part.split(";", 1)[0]
+                break
+        return bool(self._gate_cookie)
 
     # -------------------------------------------------------------- http
     def _request(self, path: str, *, method: str = "GET", body: dict | None = None,
-                 cookie: str | None = None) -> tuple[int, dict]:
+                 cookie: str | None = None, skip_gate: bool = False) -> tuple[int, dict]:
+        if not skip_gate:
+            self._gate_login()
         headers = {"Accept": "application/json"}
         data = None
         if body is not None:
@@ -36,8 +69,9 @@ class HttpCoreAdapter:
             headers["Content-Type"] = "application/json"
         if self.admin_token:
             headers["X-Admin-Token"] = self.admin_token
-        if cookie:
-            headers["Cookie"] = cookie
+        cookies = [c for c in (self._gate_cookie, cookie) if c]
+        if cookies:
+            headers["Cookie"] = "; ".join(cookies)
         req = urllib.request.Request(f"{self.base_url}{path}", data=data,
                                      headers=headers, method=method)
         with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
@@ -49,6 +83,19 @@ class HttpCoreAdapter:
             except json.JSONDecodeError:
                 payload = {"_raw": raw[:400]}
             return resp.status, payload
+
+    @staticmethod
+    def _to_epoch(value) -> float:
+        """Epoch seconds from Core, or 0.0 when the value is not a valid time."""
+        try:
+            as_of = float(value)
+        except (TypeError, ValueError):
+            return 0.0
+        if as_of <= 0:
+            return 0.0
+        if as_of > 1e11:  # Core may report milliseconds
+            as_of /= 1000.0
+        return as_of
 
     # ------------------------------------------------------------ health
     def health(self) -> CoreStatus:
@@ -98,7 +145,14 @@ class HttpCoreAdapter:
 
     # ------------------------------------------------------------ market
     def market_snapshot(self):
-        """Return the latest price point from Core's own snapshot, or None."""
+        """Return the latest price point from Core, or None when no time is known.
+
+        Preference order:
+        1. Core's live engine state (`engine` in /ops/status): real feed price
+           with its own tick time or snapshot time.
+        2. Core's own `bird.market` snapshot, with its timestamp (or the
+           last feed tick from /health or /state) as the time.
+        """
         from ..contracts import MarketSnapshot
 
         if not self.base_url or not self.admin_token:
@@ -107,6 +161,22 @@ class HttpCoreAdapter:
             _, data = self._request("/ops/status")
         except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, OSError):
             return None
+
+        engine = data.get("engine") or {}
+        if isinstance(engine, dict) and engine.get("available"):
+            try:
+                price = float(engine.get("price"))
+            except (TypeError, ValueError):
+                price = 0.0
+            as_of = self._to_epoch(engine.get("feed_last_tick_at"))
+            if as_of <= 0:
+                as_of = self._to_epoch(engine.get("snapshot_ts"))
+            if price > 0 and as_of > 0:
+                feed = str(engine.get("feed") or "engine")
+                return MarketSnapshot(
+                    symbol=str(engine.get("symbol") or "UNKNOWN"),
+                    closes=(price,), as_of=as_of, source=f"engine:{feed}")
+
         bird = data.get("bird") or {}
         market = bird.get("market") or {}
         try:
@@ -115,30 +185,50 @@ class HttpCoreAdapter:
             return None
         if price <= 0:
             return None
-        ts = market.get("timestamp")
-        try:
-            as_of = float(ts) if ts is not None else time.time()
-        except (TypeError, ValueError):
-            as_of = time.time()
-        # Core may report seconds or milliseconds.
-        if as_of > 1e11:
-            as_of /= 1000.0
+        as_of = self._to_epoch(market.get("timestamp"))
+        if as_of <= 0:
+            # No timestamp in the snapshot: use Core's feed tick, or fail closed.
+            as_of = self._to_epoch(self._feed_tick())
+        if as_of <= 0:
+            return None
         source = str(market.get("source") or market.get("feed") or "core")
         return MarketSnapshot(symbol=str(market.get("symbol") or "UNKNOWN"),
                               closes=(price,), as_of=as_of, source=source)
 
+    def _feed_tick(self) -> float | None:
+        """Last feed tick time from Core /health, or the sentinel /state."""
+        probes = (
+            ("/health", lambda d: d.get("feed_last_tick_at")),
+            ("/state", lambda d: (d.get("snapshot") or {}).get("feed_last_tick_at")),
+        )
+        for path, pick in probes:
+            try:
+                _, data = self._request(path)
+                value = self._to_epoch(pick(data))
+            except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout,
+                    OSError, TypeError, ValueError):
+                continue
+            if value > 0:
+                return value
+        return None
+
     # --------------------------------------------------------- activation
-    def _ensure_session(self) -> bool:
-        if self._cookie:
+    def _ensure_session(self, force: bool = False) -> bool:
+        """Log in as Guardian's low-privilege Core account (role: user)."""
+        if self._cookie and not force:
             return True
-        if not (self.admin_token and self.base_url):
+        if not (self.base_url and self.operator_username and self.operator_password):
             return False
+        self._cookie = None
         try:
-            status, data = self._request("/api/auth/token", method="POST",
-                                         body={"token": self.admin_token})
+            status, data = self._request(
+                "/api/auth/password", method="POST",
+                body={"username": self.operator_username,
+                      "password": self.operator_password},
+            )
         except (urllib.error.HTTPError, urllib.error.URLError, socket.timeout, OSError):
             return False
-        if status != 200 or not data.get("ok", True):
+        if status != 200 or not data.get("ok"):
             return False
         cookie = getattr(self, "_last_set_cookie", "")
         for part in cookie.split(","):
@@ -147,20 +237,37 @@ class HttpCoreAdapter:
                 break
         return bool(self._cookie)
 
+    def _activate_once(self, body: dict) -> tuple[int, dict]:
+        return self._request("/api/strategies/activate", method="POST",
+                             body=body, cookie=self._cookie)
+
     def activate_strategy(self, strategy_id: str, idempotency_key: str) -> ActivationResult:
         if not strategy_id:
             return ActivationResult(False, "شناسه استراتژی خالی است.")
         if not self._ensure_session():
             return ActivationResult(
                 False, "نشست امن با Core برقرار نشد؛ فعال‌سازی انجام نشد.")
+        body = {"id": strategy_id, "idempotency_key": idempotency_key}
         try:
-            status, data = self._request(
-                "/api/strategies/activate", method="POST",
-                body={"id": strategy_id, "idempotency_key": idempotency_key},
-                cookie=self._cookie,
-            )
-        except urllib.error.HTTPError as exc:
-            return ActivationResult(False, f"Core پاسخ {exc.code} داد؛ نتیجه نامشخص است.")
+            try:
+                status, data = self._activate_once(body)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 401 and self._ensure_session(force=True):
+                    # 401 means Core rejected the request before running it.
+                    try:
+                        status, data = self._activate_once(body)
+                    except urllib.error.HTTPError as exc2:
+                        if exc2.code == 401:
+                            return ActivationResult(
+                                False, "Core نشست را نپذیرفت؛ فعال‌سازی انجام نشد.")
+                        return ActivationResult(
+                            False, f"Core پاسخ {exc2.code} داد؛ نتیجه نامشخص است.")
+                elif exc.code == 401:
+                    return ActivationResult(
+                        False, "Core نشست را نپذیرفت؛ فعال‌سازی انجام نشد.")
+                else:
+                    return ActivationResult(
+                        False, f"Core پاسخ {exc.code} داد؛ نتیجه نامشخص است.")
         except (urllib.error.URLError, socket.timeout, OSError):
             return ActivationResult(False, "ارتباط با Core قطع شد؛ وضعیت نامشخص است.")
         if status != 200 or not data.get("ok"):

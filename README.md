@@ -37,11 +37,11 @@ Guardian v0.1 first vertical slice is implemented and tested locally:
 - Append-only, hash-chained audit log in a portable sqlite file
 - Deterministic market-regime classifier and registered-strategy selector
 - Core HTTP adapter built from the real Core source (`/health`, `/ops/status`,
-  `/api/auth/token`, `/api/strategies/activate`)
+  `/api/auth/password` with a low-privilege operator account, `/api/strategies/activate`)
 - Script proposal, static checks and Admin-only approval; execution is disabled
 - Passive security checks with a mandatory target allowlist
 
-Run the tests: `python3 -m unittest discover -s tests -t .` — 93 tests, all pass, no network.
+Run the tests: `python3 -m unittest discover -s tests -t .` — 110 tests, all pass, no network.
 
 **Not done:** no deployment, no live Core round trip, no live model call, no active
 security testing, no monitoring probes, no sandbox executor. Details and limits:
