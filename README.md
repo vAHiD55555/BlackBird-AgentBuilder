@@ -26,5 +26,39 @@ Do not download model weights or rent GPU for v0.1. Preserve a future self-hoste
 - No arbitrary shell execution, self-granted permissions, or direct live-trading authority.
 - Core owns final risk enforcement and trading execution.
 
-## Status
-Documentation and implementation work order are committed. No Guardian deployment is claimed. Cloudflare account eligibility and a live Workers AI smoke test remain to be confirmed.
+## Implementation status (2026-12-14)
+
+Guardian v0.1 first vertical slice is implemented and tested locally:
+
+- Persian mobile chat API + UI (`guardian/api.py`, `guardian/static/index.html`)
+- Provider-neutral model interface with mock, OpenAI-compatible and Workers AI adapters
+- USER / ADMIN auth plus the `BLACKBIRD_OPERATOR` agent identity and permission matrix
+- Deterministic policy engine, fail-closed `WAIT` behavior, emergency pause
+- Append-only, hash-chained audit log in a portable sqlite file
+- Deterministic market-regime classifier and registered-strategy selector
+- Core HTTP adapter built from the real Core source (`/health`, `/ops/status`,
+  `/api/auth/password` with a low-privilege operator account, `/api/strategies/activate`)
+- Script proposal, static checks and Admin-only approval; execution is disabled
+- Passive security checks with a mandatory target allowlist
+- Independent passive monitoring probes for configured targets only (`guardian/monitor.py`, `scripts/monitor_probe.py`)
+
+Run the tests: `python3 -m unittest discover -s tests -t .` — 110 tests, all pass, no network.
+
+**Not done:** no deployment, no live Core round trip, no live model call, no active
+security testing, no sandbox executor. Details and limits:
+[docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
+
+## Quick start
+
+```bash
+python3 scripts/make_token.py --user you@example.com --role ADMIN
+cp .env.example .env      # set GUARDIAN_SECRET and GUARDIAN_USERS
+set -a; . ./.env; set +a
+python3 -m guardian       # http://127.0.0.1:8080
+```
+
+Provider switching is configuration only: `GUARDIAN_MODEL_PROVIDER=mock|openai_compat|workers_ai`.
+Deployment and migration: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Security model: [docs/SECURITY.md](docs/SECURITY.md).
+
+Cloudflare account eligibility and a live Workers AI smoke test remain unconfirmed.
