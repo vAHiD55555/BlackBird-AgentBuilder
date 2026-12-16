@@ -41,11 +41,16 @@ Guardian v0.1 first vertical slice is implemented and tested locally:
 - Script proposal, static checks and Admin-only approval; execution is disabled
 - Passive security checks with a mandatory target allowlist
 
-Run the tests: `python3 -m unittest discover -s tests -t .` — 110 tests, all pass, no network.
+Run the tests: `python3 -m unittest discover -s tests -t .` — 128 tests, all pass, no network.
 
-**Not done:** no deployment, no live Core round trip, no live model call, no active
-security testing, no monitoring probes, no sandbox executor. Details and limits:
-[docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
+BlackBird Core (v4.0, mobile dashboard at `/mobile`) and its dashboard assets are
+documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The source archive
+`BlackBird_Mobile_Dashboard-3.zip` is kept at
+`assets/BlackBird_Mobile_Dashboard-3.zip`. Core's own tests pass (176 tests).
+
+**Not done:** no deployment, no live Workers AI call, no live Core round trip, no
+active security testing, no monitoring probes, no sandbox executor. Details and
+limits: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 ## Quick start
 

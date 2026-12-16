@@ -48,6 +48,52 @@ secret; never put them in Git):
 | `BLACKBIRD_CORE_URL` | Core's HTTPS base URL, or local URL when both run in one deployment |
 | `BLACKBIRD_OPERATOR_USERNAME` / `BLACKBIRD_OPERATOR_PASSWORD` | low-privilege Core user from `scripts/add_user.py` |
 
+### Deploy BlackBird Core (mobile dashboard)
+
+Core is the second Python process, from the `BlackBird-VerdRoid` repository,
+branch `buffy` (v4.0). On Bot-Hosting use entry `run_dashboard_orig.py`: it
+reads `.env` if present, then calls `blackbird.server.serve()`. Do not use
+`run_dashboard.py` there; it starts extra local processes and a tunnel.
+
+| Route | Source |
+| --- | --- |
+| `/mobile` (new dashboard) | `dashboard/mobile.html` + `dashboard/static/*` |
+| `/dashboard` (old dashboard) | `dashboard/index.html` |
+| `/` | redirects to `/mobile` |
+| `/api/overview` | paper account overview |
+| `/api/news` | CoinDesk / Cointelegraph RSS, Persian translation |
+| `/healthz` | liveness |
+
+Dashboard design assets (`blackbird_logo.jpg`, `blackbird_stone_bg.jpg`,
+`blackbird_mark.png`, `blackbird_anim.webm`, `blackbird_anim_poster.jpg`) are
+tracked in `dashboard/static/`. The source archive
+`BlackBird_Mobile_Dashboard-3.zip` is tracked in Core under
+`BLACKBIRD_HANDOVER/` and a copy is kept in this repository at
+`assets/BlackBird_Mobile_Dashboard-3.zip`. The live dashboard is
+`dashboard/mobile.html`, which is newer than the HTML inside that zip.
+
+Core environment variables (copy from Core `.env.botkeep.example`):
+
+| Name | Value |
+| --- | --- |
+| `BLACKBIRD_MODE` | `paper` (never live) |
+| `BLACKBIRD_HOST` | `0.0.0.0` |
+| `BLACKBIRD_PORT` | leave unset on Bot-Hosting; the host provides `SERVER_PORT` |
+| `GOOGLE_CLIENT_ID` | Google OAuth Web Client ID |
+| `GOOGLE_AUTHORIZED_EMAILS` | `owner@example.com:admin` |
+| `GOOGLE_OWNER_EMAIL` | owner email |
+| `BLACKBIRD_FRAME_ANCESTORS` | exact https origin allowed to embed the dashboard, or empty |
+| `BLACKBIRD_VAR_DIR` | `var` |
+| `BLACKBIRD_API_KEY` / `BLACKBIRD_API_SECRET` | empty in paper mode; live only |
+
+Smoke checks after Core deploy:
+
+1. `GET /healthz` returns 200.
+2. `GET /mobile` returns 200 and shows the new dashboard.
+3. `GET /api/overview` returns JSON with paper account state.
+4. `GET /api/news` returns items with Persian titles (or cached items).
+5. `GET /` redirects to `/mobile`.
+
 **Not done yet:** no live Workers AI call and no live host deployment. Run the
 smoke checks below before merging `buffy` to `master`.
 
