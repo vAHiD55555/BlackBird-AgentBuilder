@@ -7,6 +7,58 @@ front for any public use.
 
 The process writes one sqlite file. Keep that file on persistent storage.
 
+## 0. Chosen shape for v0.1 (free-first)
+
+| Part | Service | Role | Why |
+| --- | --- | --- | --- |
+| Model | Cloudflare Workers AI | LLM calls from Guardian | Already coded (`guardian/model/workers_ai.py`), free daily neuron allowance |
+| Guardian + BlackBird Core | Bot-Hosting.net | Always-on Python processes with HTTPS address | Free plan keeps files, sets env vars, gives an HTTPS subdomain to `SERVER_PORT` |
+| Reserve host | Hostless | Guardian app when a persistent disk is available | Free root filesystem is read-only; a volume needs an eligible payment method |
+| Future | Wasmer | Sandbox for approved scripts | Not used now; no script executor exists in v0.1 |
+
+No Cloudflare Worker is deployed in v0.1. Guardian keeps its sqlite audit chain
+and runs unchanged; a Worker port to D1 is a later, separate experiment.
+
+Important limits found during this review (check them again before deploying):
+
+- Workers AI free plan: models outside the free list return 403. A free-eligible
+  multilingual candidate is `@cf/zai-org/glm-4.7-flash` (131k context, tool
+  calling). Set `GUARDIAN_MODEL_ID` only after a live smoke test.
+- Bot-Hosting.net Free: 256 MB RAM, 25% CPU, 512 MB storage, **one deployment**,
+  free plan needs renewal every 4 days. Starter+ (about €2.99/month) gives 4
+  deployments and more RAM if Guardian and Core should stay separate.
+- Bot-Hosting sets the port in `SERVER_PORT`. Guardian reads `GUARDIAN_PORT`,
+  then `PORT`, then `SERVER_PORT`, then 8080. `main.py` calls the same entry as
+  `python3 -m guardian` for the default start command.
+
+### Environment values (Bot-Hosting deployment of Guardian)
+
+Set these as environment variables in the deployment panel (mark secrets as
+secret; never put them in Git):
+
+| Name | Value |
+| --- | --- |
+| `GUARDIAN_SECRET` | 32+ random characters; generate with `python3 -c "import secrets;print(secrets.token_urlsafe(32))"` |
+| `GUARDIAN_USERS` | output of `python3 scripts/make_token.py --user you@example.com --role ADMIN` |
+| `GUARDIAN_MODEL_PROVIDER` | `workers_ai` |
+| `GUARDIAN_MODEL_ID` | `@cf/zai-org/glm-4.7-flash` (after smoke test) |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id |
+| `CLOUDFLARE_API_TOKEN` | scoped token: Workers AI Read / Run |
+| `GUARDIAN_DATA_DIR` | `var` (inside the persistent deployment folder) |
+| `BLACKBIRD_CORE_URL` | Core's HTTPS base URL, or local URL when both run in one deployment |
+| `BLACKBIRD_OPERATOR_USERNAME` / `BLACKBIRD_OPERATOR_PASSWORD` | low-privilege Core user from `scripts/add_user.py` |
+
+**Not done yet:** no live Workers AI call and no live host deployment. Run the
+smoke checks below before merging `buffy` to `master`.
+
+### Smoke checks after deploy
+
+1. `GET /healthz` returns 200 and `{"ok": true, "service": "blackbird-guardian"}`.
+2. `POST /api/login` with the ADMIN user returns a token.
+3. `GET /api/status` shows `model.provider = workers_ai` and no errors.
+4. `GET /api/audit` shows `verified: true`.
+5. One chat message in Persian returns a reply (or a fail-closed `WAIT`).
+
 ## 1. Local run
 
 ```bash
@@ -75,6 +127,9 @@ guardian.example.com {
     reverse_proxy 127.0.0.1:8080
 }
 ```
+
+Bot-Hosting.net already gives every deployment an HTTPS address that forwards to
+the `SERVER_PORT` port, so no extra proxy is needed there.
 
 ## 5. Health and monitoring
 
