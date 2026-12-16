@@ -66,6 +66,8 @@ class Settings:
     host: str
     port: int
     users: str = field(default="")     # raw GUARDIAN_USERS value
+    monitor_targets: str = ""          # raw GUARDIAN_MONITOR_TARGETS value
+    monitor_timeout_s: float = 5.0
 
     @property
     def db_path(self) -> Path:
@@ -100,6 +102,8 @@ class Settings:
             host=_env("GUARDIAN_HOST", "0.0.0.0"),
             port=_env_int("GUARDIAN_PORT", 8080),
             users=_env("GUARDIAN_USERS"),
+            monitor_targets=_env("GUARDIAN_MONITOR_TARGETS"),
+            monitor_timeout_s=_env_float("GUARDIAN_MONITOR_TIMEOUT_S", 5.0),
         )
 
     def validate(self) -> list[str]:
@@ -117,4 +121,6 @@ class Settings:
             self.workers_ai_account_id and self.workers_ai_api_token
         ):
             problems.append("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required for workers_ai")
+        if not (0.1 <= self.monitor_timeout_s <= 30.0):
+            problems.append("GUARDIAN_MONITOR_TIMEOUT_S must be between 0.1 and 30 seconds")
         return problems

@@ -42,6 +42,8 @@ BASE_SETTINGS = dict(
     host="127.0.0.1",
     port=0,
     users="",
+    monitor_targets="",
+    monitor_timeout_s=5.0,
 )
 
 
@@ -54,7 +56,7 @@ def make_settings(data_dir: Path, **overrides) -> Settings:
 class Harness:
     """A Guardian with a fake Core, mock model and temporary database."""
 
-    def __init__(self, core=None, model=None, **settings_overrides):
+    def __init__(self, core=None, model=None, monitor_transport=None, **settings_overrides):
         self._tmp = tempfile.TemporaryDirectory()
         self.data_dir = Path(self._tmp.name)
         self.settings = make_settings(self.data_dir, **settings_overrides)
@@ -62,7 +64,8 @@ class Harness:
         self.model = model or MockModelProvider()
         self.store = Store(self.settings.db_path)
         self.guardian = Guardian(
-            settings=self.settings, store=self.store, core=self.core, model=self.model)
+            settings=self.settings, store=self.store, core=self.core, model=self.model,
+            monitor_transport=monitor_transport)
 
     def close(self) -> None:
         self.store.close()

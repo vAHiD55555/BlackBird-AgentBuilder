@@ -16,6 +16,7 @@ OPERATIONS: dict[str, dict] = {
     "read_market":       {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
     "read_strategies":   {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
     "read_audit":        {"roles": (ROLE_USER, ROLE_ADMIN, "AGENT"), "state_changing": False, "approval": False},
+    "run_monitoring":    {"roles": (ROLE_ADMIN, "AGENT"),             "state_changing": False, "approval": False},
     "run_diagnostic":    {"roles": (ROLE_ADMIN, "AGENT"),             "state_changing": False, "approval": False},
     "request_activation": {"roles": (ROLE_ADMIN, "AGENT"),            "state_changing": True,  "approval": True},
     "propose_script":    {"roles": (ROLE_ADMIN, "AGENT"),             "state_changing": True,  "approval": False},

@@ -51,6 +51,9 @@ class MockModelProvider:
                 "code": code,
             })
 
+        if any(w in t for w in ("مانیتورینگ", "مانیتور", "پایش", "پروب", "monitor", "monitoring", "probe")):
+            return ToolCall("run_monitoring", {})
+
         if any(w in t for w in ("ممیزی", "audit", "گزارش رویداد")):
             return ToolCall("audit_tail", {"limit": 10})
 
@@ -81,6 +84,7 @@ class MockModelProvider:
             "request_activation": "درخواست فعال‌سازی را ثبت می‌کنم.",
             "audit_tail": "آخرین رویدادهای ممیزی را می‌خوانم.",
             "propose_script": "پیشنهاد اسکریپت را ثبت می‌کنم.",
+            "run_monitoring": "مانیتورینگ passive مقصدهای پیکربندی‌شده را بررسی می‌کنم.",
         }
         return labels.get(call.name, "درخواست را بررسی می‌کنم.")
 

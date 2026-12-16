@@ -18,6 +18,7 @@ Routes
   POST /api/scripts/approve         ADMIN only
   POST /api/scripts/run             always denied in v0.1
   POST /api/pause                   ADMIN only emergency pause
+  POST /api/monitoring/run          ADMIN only passive probes (configured targets)
 """
 
 from __future__ import annotations
@@ -72,6 +73,7 @@ class App:
         self.guardian = guardian
         self.login_limiter = RateLimiter(limit=10, window_s=60)
         self.chat_limiter = RateLimiter(limit=40, window_s=60)
+        self.monitor_limiter = RateLimiter(limit=10, window_s=60)
 
     def principal_from_header(self, header: str | None) -> Principal | None:
         if not header:
@@ -231,6 +233,13 @@ def make_handler(app: App):
                     principal, str(body.get("script_id") or ""),
                     int(body.get("version") or 0))
                 self._send(403, result)
+            elif path == "/api/monitoring/run":
+                if not app.monitor_limiter.allow(self._client_ip()):
+                    self._send(429, {"ok": False, "error_fa": "تعداد بررسی زیاد است."})
+                    return
+                result = g.run_monitoring(principal)
+                denied = result.get("code") in ("forbidden_role", "unknown_operation")
+                self._send(403 if denied else 200, result)
             elif path == "/api/pause":
                 result = g.set_pause(principal, bool(body.get("paused")), str(body.get("reason") or ""))
                 self._send(200 if result.get("ok") else 403, result)

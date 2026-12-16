@@ -23,6 +23,7 @@ from .config import Settings
 from .contracts import (AuditUnavailable, CoreAdapter, CoreStatus, ModelProvider,
                         ModelRequest, ModelUnavailable, RegimeResult)
 from .model.base import build_messages
+from .monitor import parse_monitor_targets, run_probes
 from .observer import MarketObserver
 from .policy import Decision, PolicyEngine
 from .regime import gated_label
@@ -46,6 +47,8 @@ TOOLS: list[dict] = [
      "arguments": {"limit": "عدد بین ۱ تا ۵۰"}},
     {"name": "propose_script", "description_fa": "ثبت پیشنهاد اسکریپت جدید برای بررسی و تأیید مدیر",
      "arguments": {"name": "نام", "purpose": "هدف", "code": "متن کد پایتون"}},
+    {"name": "run_monitoring", "description_fa": "بررسی passive مقصدهای مانیتورینگ پیکربندی‌شده (فقط نشانی‌های تنظیمات)",
+     "arguments": {}},
 ]
 
 TOOL_NAMES = {tool["name"] for tool in TOOLS}
@@ -57,6 +60,7 @@ TOOL_OPERATIONS = {
     "audit_tail": "read_audit",
     "request_activation": "request_activation",
     "propose_script": "propose_script",
+    "run_monitoring": "run_monitoring",
 }
 
 
@@ -70,11 +74,13 @@ class Guardian:
         model: ModelProvider,
         policy: PolicyEngine | None = None,
         selector: StrategySelector | None = None,
+        monitor_transport=None,
     ) -> None:
         self.settings = settings
         self.store = store
         self.core = core
         self.model = model
+        self.monitor_transport = monitor_transport
         self.paused = bool(store.get_value("state", {"paused": False}).get("paused", False))
         self.policy = policy or PolicyEngine(
             paper_only=settings.paper_only,
@@ -124,6 +130,8 @@ class Guardian:
             "model": {"provider": self.model.name, "usable": ok, "detail": model_status},
             "audit": {"ok": audit_ok, "detail": audit_msg},
             "pending_approvals": len(self.store.list_approvals("PENDING")),
+            "monitoring": {"configured_targets": len(parse_monitor_targets(self.settings.monitor_targets)),
+                           "timeout_s": self.settings.monitor_timeout_s},
         }
 
     # ---------------------------------------------------------------- chat
@@ -342,6 +350,41 @@ class Guardian:
             f"پیشنهاد اسکریپت {name} ثبت شد (شناسه {script_id} نسخه {version}). "
             "اجرا نمی‌شود تا مدیر تأیید کند."
         ), {"script_id": script_id, "version": version, "sha256": check["sha256"]}
+
+    def _tool_run_monitoring(self, principal: Principal, args: dict):
+        # Model-supplied arguments never choose targets: only the
+        # deployment-configured GUARDIAN_MONITOR_TARGETS are probed.
+        report = run_probes(self.settings.monitor_targets,
+                            timeout_s=self.settings.monitor_timeout_s,
+                            transport=self.monitor_transport)
+        payload = report.to_dict()
+        if not report.results:
+            return "WAIT", "هیچ مقصد مانیتورینگی پیکربندی نشده است.", payload
+        text = (f"مانیتورینگ: {report.healthy_count}/{len(report.results)} مقصد سالم، "
+                f"{report.reachable_count} مقصد در دسترس.")
+        return ("OK" if report.ok else "WAIT"), text, payload
+
+    def run_monitoring(self, principal: Principal) -> dict:
+        """Run configured passive probes for the API. Audited, fail-closed."""
+        decision = self.policy.check(principal, "run_monitoring")
+        if not decision.allowed:
+            self._audit(principal, "monitor.denied", "configured_targets", "DENIED",
+                        {"code": decision.code})
+            return {"ok": False, "code": decision.code, "error_fa": decision.reason_fa}
+        _status, _text, payload = self._tool_run_monitoring(principal, {})
+        ok = bool(payload.get("ok"))
+        self._audit(principal, "monitor.run", "configured_targets",
+                    "OK" if ok else "WAIT",
+                    {"configured_targets": payload.get("configured_targets", 0),
+                     "reachable_targets": payload.get("reachable_targets", 0),
+                     "healthy_targets": payload.get("healthy_targets", 0)})
+        if ok:
+            code = "ok"
+        elif payload.get("configured_targets", 0) == 0:
+            code = "no_targets_configured"
+        else:
+            code = "target_unhealthy"
+        return {"ok": ok, "code": code, "report": payload}
 
     # -------------------------------------------------- public read helpers
     def read_market(self, principal: Principal) -> dict:

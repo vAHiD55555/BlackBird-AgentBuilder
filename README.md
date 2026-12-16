@@ -40,11 +40,12 @@ Guardian v0.1 first vertical slice is implemented and tested locally:
   `/api/auth/password` with a low-privilege operator account, `/api/strategies/activate`)
 - Script proposal, static checks and Admin-only approval; execution is disabled
 - Passive security checks with a mandatory target allowlist
+- Independent passive monitoring probes for configured targets only (`guardian/monitor.py`, `scripts/monitor_probe.py`)
 
 Run the tests: `python3 -m unittest discover -s tests -t .` — 110 tests, all pass, no network.
 
 **Not done:** no deployment, no live Core round trip, no live model call, no active
-security testing, no monitoring probes, no sandbox executor. Details and limits:
+security testing, no sandbox executor. Details and limits:
 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 ## Quick start
