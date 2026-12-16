@@ -98,7 +98,14 @@ class Settings:
             allow_state_changes=_env_bool("GUARDIAN_ALLOW_STATE_CHANGES", True),
             paper_only=_env_bool("GUARDIAN_PAPER_ONLY", True),
             host=_env("GUARDIAN_HOST", "0.0.0.0"),
-            port=_env_int("GUARDIAN_PORT", 8080),
+            # PaaS hosts set their own port variable: Hostless uses PORT,
+            # Bot-Hosting uses SERVER_PORT. GUARDIAN_PORT still wins if set.
+            port=(
+                _env_int("GUARDIAN_PORT", 0)
+                or _env_int("PORT", 0)
+                or _env_int("SERVER_PORT", 0)
+                or 8080
+            ),
             users=_env("GUARDIAN_USERS"),
         )
 
