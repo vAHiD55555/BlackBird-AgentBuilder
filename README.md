@@ -26,6 +26,20 @@ Do not download model weights or rent GPU for v0.1. Preserve a future self-hoste
 - No arbitrary shell execution, self-granted permissions, or direct live-trading authority.
 - Core owns final risk enforcement and trading execution.
 
+## Trader Harness (AI trader agent)
+
+The AI trading agent now runs as a standalone **Trader Harness** on its own host,
+with BlackBird Core as the watcher/risk manager. It calls Core over a narrow
+authenticated HTTP client, submits paper trade intents, and logs every action in
+a hash-chained sqlite audit log. Paper only; no exchange keys; no live path.
+
+- Code: `trader_harness/` (stdlib only, Python 3.11+), UI at `trader_harness/static/index.html`
+- Tools/API + env vars: [docs/TRADER_HARNESS.md](docs/TRADER_HARNESS.md)
+- Missing Core order endpoint + proposed addition: [docs/CORE_API_GAPS.md](docs/CORE_API_GAPS.md)
+- Run locally: `python3 -m trader_harness` (start command for hosts/Docker)
+- Tests: `python3 -m unittest tests.test_trader_harness` — 31 tests; full suite 159 tests
+- Env template: `.env.harness.example`; token helper: `scripts/make_harness_token.py`
+
 ## Implementation status (2026-12-14)
 
 Guardian v0.1 first vertical slice is implemented and tested locally:

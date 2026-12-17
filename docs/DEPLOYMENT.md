@@ -222,3 +222,31 @@ blocked on things this milestone could not verify:
 When those are confirmed, the same policy, regime and strategy modules run inside
 a Worker; D1 replaces sqlite through a new store adapter. No business module
 imports sqlite or Cloudflare today, so the port is contained in one file.
+
+## 9. Trader Harness (AI trader agent, separate host)
+
+The Trader Harness is a standalone service: the AI agent is the trader and
+BlackBird Core is the watcher/risk manager. It runs on its own host, calls Core
+over HTTP, and never holds exchange keys or live-trading paths.
+
+- Start command: `python -m trader_harness` (reads `HARNESS_PORT`, then `PORT`,
+  then `SERVER_PORT`; default 8090). Local health: `GET /healthz`.
+- Container: root `Dockerfile`, data volume `/data` (`HARNESS_DATA_DIR=/data`).
+- Required env (full table and examples in `.env.harness.example` and
+  [TRADER_HARNESS.md](TRADER_HARNESS.md)):
+  `HARNESS_SECRET`, `HARNESS_USERS` (generated with
+  `python3 scripts/make_harness_token.py --user owner@example.com --role ADMIN`),
+  `BLACKBIRD_CORE_URL`, and `BLACKBIRD_OPERATOR_USERNAME` +
+  `BLACKBIRD_OPERATOR_PASSWORD` (low-privilege Core user from Core
+  `BLACKBIRD_USERS`). Optional: `BLACKBIRD_GATE_PHRASE` (when the Core URL is
+  the public gated URL), `BLACKBIRD_ADMIN_TOKEN`, `BLACKBIRD_INTENT_PATH`.
+- Model: `HARNESS_MODEL_PROVIDER=mock` now; `openai_compat` / `workers_ai`
+  later with `HARNESS_MODEL_ID`.
+- Safety: `HARNESS_PAPER_ONLY=true` is mandatory; `HARNESS_ALLOW_ORDERS=false`
+  runs read-only observation.
+- Core gap: external paper trade intents need a Core-side endpoint. Until Core
+  adds it, intents return `ENDPOINT_MISSING` and are never faked; see
+  [CORE_API_GAPS.md](CORE_API_GAPS.md).
+- Smoke checks: `GET /healthz` 200; `POST /api/login` returns a token;
+  `GET /api/status` shows Core reachable and `mode: paper`; `GET /api/audit`
+  has `verified: true`; one rejected intent shows up in `GET /api/rejections`.
