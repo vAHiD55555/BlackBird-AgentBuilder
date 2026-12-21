@@ -100,7 +100,7 @@ class Settings:
             allow_state_changes=_env_bool("GUARDIAN_ALLOW_STATE_CHANGES", True),
             paper_only=_env_bool("GUARDIAN_PAPER_ONLY", True),
             host=_env("GUARDIAN_HOST", "0.0.0.0"),
-            port=_env_int("GUARDIAN_PORT", 8080),
+            port=_env_int("GUARDIAN_PORT", _env_int("PORT", _env_int("SERVER_PORT", 8080))),
             users=_env("GUARDIAN_USERS"),
             monitor_targets=_env("GUARDIAN_MONITOR_TARGETS"),
             monitor_timeout_s=_env_float("GUARDIAN_MONITOR_TIMEOUT_S", 5.0),
